@@ -1,21 +1,50 @@
+
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'firebase_options.dart';
 
+import 'firebase_options.dart';
 import 'app.dart';
 import 'core/theme/app_theme.dart';
+
+// Emulator settings are OFF unless explicitly enabled when running Flutter.
+const bool useFirebaseEmulators = bool.fromEnvironment(
+  'USE_FIREBASE_EMULATORS',
+  defaultValue: false,
+);
+
+const String emulatorHost = String.fromEnvironment(
+  'FIREBASE_EMULATOR_HOST',
+  defaultValue: '127.0.0.1',
+);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Firebase reads google-services.json (Android) / GoogleService-Info.plist (iOS).
-  // If they are missing we show a setup screen instead of crashing.
   Object? firebaseError;
+
   try {
-await Firebase.initializeApp(
-  options: DefaultFirebaseOptions.currentPlatform,
-);  } catch (e) {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+
+    if (useFirebaseEmulators) {
+      await FirebaseAuth.instance.useAuthEmulator(emulatorHost, 9099);
+
+      FirebaseFirestore.instance.useFirestoreEmulator(
+        emulatorHost,
+        8080,
+      );
+
+      FirebaseFunctions.instanceFor(region: 'us-central1')
+          .useFunctionsEmulator(emulatorHost, 5001);
+
+      debugPrint('Connected to Firebase emulators at $emulatorHost');
+    }
+  } catch (e) {
     firebaseError = e;
   }
 
@@ -26,7 +55,6 @@ await Firebase.initializeApp(
   );
 }
 
-/// Shown only when Firebase is not configured yet.
 class SetupRequiredApp extends StatelessWidget {
   const SetupRequiredApp({super.key, required this.error});
 
@@ -45,14 +73,20 @@ class SetupRequiredApp extends StatelessWidget {
               children: [
                 const Icon(Icons.settings_suggest_outlined, size: 48),
                 const SizedBox(height: 16),
-                Text('Firebase is not configured', style: Theme.of(context).textTheme.headlineSmall),
+                Text(
+                  'Firebase is not configured',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
                 const SizedBox(height: 12),
                 const Text(
-                  'Add your google-services.json (Android) or GoogleService-Info.plist (iOS) '
-                  'and rebuild the app. Full steps are in README.md under "Firebase setup".',
+                  'Add your Firebase configuration and rebuild the app. '
+                  'Full steps are in README.md under "Firebase setup".',
                 ),
                 const SizedBox(height: 16),
-                SelectableText('Details: $error', style: Theme.of(context).textTheme.bodySmall),
+                SelectableText(
+                  'Details: $error',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ],
             ),
           ),
