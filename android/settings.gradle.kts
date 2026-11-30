@@ -26,4 +26,4 @@ plugins {
     id("org.jetbrains.kotlin.android") version "2.4.0" apply false
 }
 
-include(":app")
+    id("com.android.application") version "8.13.0" apply false
