@@ -1,0 +1,79 @@
+rules_version = '2';
+
+// ResumeAI security rules.
+// * Every document lives under users/{uid} and is readable/writable only by that user.
+// * Versions are immutable (create + delete only).
+// * users/{uid}/server/* is written only by Cloud Functions (admin SDK bypasses rules).
+// * The user document itself can not be deleted by clients: account deletion runs
+//   through the `deleteAccountData` Cloud Function after recent re-authentication.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function onlyKeys(allowed) {
+      return request.resource.data.keys().hasOnly(allowed);
+    }
+
+    function optionalString(field, maxLen) {
+      return !(field in request.resource.data)
+        || (request.resource.data[field] is string
+            && request.resource.data[field].size() <= maxLen);
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && onlyKeys(['displayName', 'targetRole', 'aiConsent', 'aiConsentAt', 'updatedAt'])
+        && optionalString('displayName', 100)
+        && optionalString('targetRole', 120)
+        && (!('aiConsent' in request.resource.data)
+            || request.resource.data.aiConsent is bool);
+      allow delete: if false;
+
+      match /resumes/{resumeId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && onlyKeys(['title', 'templateId', 'content', 'createdAt', 'updatedAt',
+                       'versionCount', 'lastScore', 'lastScoreVersion', 'lastAnalyzedAt'])
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 120
+          && request.resource.data.templateId is string
+          && request.resource.data.content is map
+          && request.resource.data.versionCount is int;
+
+        match /versions/{versionId} {
+          allow read, delete: if isOwner(uid);
+          allow create: if isOwner(uid)
+            && onlyKeys(['number', 'source', 'note', 'content', 'createdAt'])
+            && request.resource.data.number is int
+            && request.resource.data.content is map;
+          allow update: if false;
+        }
+      }
+
+      match /documents/{docId} {
+        allow read, delete: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && onlyKeys(['type', 'title', 'body', 'createdAt'])
+          && request.resource.data.type in ['cover_letter', 'linkedin']
+          && request.resource.data.title is string
+          && request.resource.data.title.size() <= 160
+          && request.resource.data.body is string
+          && request.resource.data.body.size() <= 20000;
+        allow update: if false;
+      }
+
+      match /server/{docId} {
+        allow read, write: if false;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
